@@ -9,6 +9,7 @@ const {
   setSecureSessionCookie,
   requireRole,
 } = require('../middleware/security');
+const { sendPasswordResetEmail } = require('../services/emailService');
 
 function hashResetCode(code) {
   return crypto.createHash('sha256').update(String(code).trim()).digest('hex');
@@ -463,12 +464,12 @@ function createSellerHubPhaseARouter(io) {
     });
   });
 
-  router.post('/auth/forgot-password', (req, res) => {
+  router.post('/auth/forgot-password', async (req, res) => {
     const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
     if (!cleanEmail) {
       return res.status(400).json({ error: 'Please enter your email address.' });
     }
-    const user = db.prepare('SELECT id, email FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+    const user = db.prepare('SELECT id, email, display_name, username FROM users WHERE LOWER(email) = ?').get(cleanEmail);
     if (!user) {
       return res.status(404).json({ error: 'No account found with this email. Please Sign Up first.' });
     }
@@ -481,12 +482,21 @@ function createSellerHubPhaseARouter(io) {
       VALUES (?, ?, 'email_reset', 'reset_password', ?, ?, 0, 0, ?)
     `).run(`otp_${now}_${crypto.randomInt(100, 999)}`, cleanEmail, hashResetCode(otp), expiresAt, now);
 
-    console.log(`[Password Reset][DEV] Email: ${cleanEmail} | Code: ${otp}`);
-    res.json({
-      ok: true,
-      message: `Reset code generated for ${cleanEmail}.`,
-      devOtp: otp,
-    });
+    try {
+      await sendPasswordResetEmail(cleanEmail, otp, user.display_name || user.username);
+      return res.json({
+        ok: true,
+        message: `Password reset code sent to ${cleanEmail}. Check your inbox or spam folder.`,
+      });
+    } catch (err) {
+      db.prepare('UPDATE auth_otps SET used = 1 WHERE target = ? AND otp_hash = ?').run(
+        cleanEmail,
+        hashResetCode(otp)
+      );
+      return res.status(err.statusCode || 500).json({
+        error: err.message || 'Failed to send reset email.',
+      });
+    }
   });
 
   router.post('/auth/reset-password', async (req, res) => {
