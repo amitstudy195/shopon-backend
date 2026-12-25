@@ -10,6 +10,14 @@ const {
   requireRole,
 } = require('../middleware/security');
 
+function hashResetCode(code) {
+  return crypto.createHash('sha256').update(String(code).trim()).digest('hex');
+}
+
+function generateResetCode() {
+  return String(Math.floor(100000 + crypto.randomInt(0, 900000)));
+}
+
 // Phase A ShopOn Seller Hub + Seller Invite Schema
 db.exec(`
   CREATE TABLE IF NOT EXISTS seller_invites (
@@ -45,6 +53,18 @@ db.exec(`
     reject_reason TEXT,
     reviewed_by TEXT,
     reviewed_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS auth_otps (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   );
 
@@ -404,15 +424,26 @@ function createSellerHubPhaseARouter(io) {
     `).run(uid, username, displayName || username, cleanEmail, passwordHash, roleCode > 0 ? 1 : 0, roleName, roleCode);
 
     const token = setSecureSessionCookie(res, { uid, email: cleanEmail, roleCode });
-    res.status(201).json({ uid, email: cleanEmail, roleCode, roleName, token });
+    res.status(201).json({
+      uid,
+      email: cleanEmail,
+      displayName: displayName || username,
+      username,
+      roleCode,
+      roleName,
+      token,
+    });
   });
 
   router.post('/auth/login', async (req, res) => {
     const { email, password } = req.body;
     const cleanEmail = String(email || '').trim().toLowerCase();
     const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(cleanEmail);
-    if (!user || !(await verifyPassword(user.password_hash, password))) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this email. Please Sign Up first.' });
+    }
+    if (!user.password_hash || !(await verifyPassword(user.password_hash, password))) {
+      return res.status(401).json({ error: 'Incorrect email or password' });
     }
     if (user.is_banned) {
       return res.status(403).json({ error: 'Account is suspended' });
@@ -420,7 +451,80 @@ function createSellerHubPhaseARouter(io) {
     const roleCode = Number(user.role_code || 0);
     const roleName = roleCode === 1 ? 'admin' : roleCode === 2 ? 'seller' : 'user';
     const token = setSecureSessionCookie(res, { uid: user.id, email: cleanEmail, roleCode });
-    res.json({ uid: user.id, email: cleanEmail, roleCode, roleName, token });
+    res.json({
+      uid: user.id,
+      email: cleanEmail,
+      displayName: user.display_name || user.username,
+      username: user.username,
+      phone: user.phone || '',
+      roleCode,
+      roleName,
+      token,
+    });
+  });
+
+  router.post('/auth/forgot-password', (req, res) => {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Please enter your email address.' });
+    }
+    const user = db.prepare('SELECT id, email FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this email. Please Sign Up first.' });
+    }
+
+    const otp = generateResetCode();
+    const now = Date.now();
+    const expiresAt = now + 10 * 60 * 1000;
+    db.prepare(`
+      INSERT INTO auth_otps (id, target, channel, purpose, otp_hash, expires_at, attempts, used, created_at)
+      VALUES (?, ?, 'email_reset', 'reset_password', ?, ?, 0, 0, ?)
+    `).run(`otp_${now}_${crypto.randomInt(100, 999)}`, cleanEmail, hashResetCode(otp), expiresAt, now);
+
+    console.log(`[Password Reset][DEV] Email: ${cleanEmail} | Code: ${otp}`);
+    res.json({
+      ok: true,
+      message: `Reset code generated for ${cleanEmail}.`,
+      devOtp: otp,
+    });
+  });
+
+  router.post('/auth/reset-password', async (req, res) => {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const otp = String(req.body?.otp || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!cleanEmail || !otp || newPassword.length < 6) {
+      return res.status(400).json({ error: 'Email, 6-digit code, and new password (min 6 chars) are required.' });
+    }
+
+    const user = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this email.' });
+    }
+
+    const record = db.prepare(`
+      SELECT * FROM auth_otps
+      WHERE target = ? AND channel = 'email_reset' AND purpose = 'reset_password' AND used = 0
+      ORDER BY created_at DESC LIMIT 1
+    `).get(cleanEmail);
+
+    if (!record || Date.now() > record.expires_at) {
+      return res.status(400).json({ error: 'Reset code expired or not requested. Please request a new code.' });
+    }
+    if (record.attempts >= 5) {
+      return res.status(429).json({ error: 'Too many invalid attempts. Request a new code.' });
+    }
+    if (record.otp_hash !== hashResetCode(otp)) {
+      db.prepare('UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id);
+      return res.status(400).json({ error: 'Invalid reset code. Please check and try again.' });
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id);
+    db.prepare('UPDATE auth_otps SET used = 1 WHERE id = ?').run(record.id);
+
+    res.json({ ok: true, message: 'Password updated successfully. You can now Log In.' });
   });
 
   router.get('/auth/me', requireRole('user', 'seller', 'admin', 'super_admin'), (req, res) => {
