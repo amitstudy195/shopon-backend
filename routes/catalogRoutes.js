@@ -581,6 +581,8 @@ function createCatalogRouter(io) {
         sellerName: l.seller_name,
         reviewVideoUrl: l.review_video_url || l.seller_avatar,
         productClipUrl: clips.overview || imgs[0] || '',
+        productImageUrl: imgs[0] || '',
+        avatarImageUrl: `${req.protocol}://${req.get('host')}/avatars/rohit.jpg`,
         durationSec: 45,
       };
     });

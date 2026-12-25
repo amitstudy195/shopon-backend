@@ -81,8 +81,6 @@ try {
 
 function seedMasterCatalogIfEmpty() {
   const row = db.prepare('SELECT COUNT(*) AS cnt FROM master_products').get();
-  if (row.cnt > 0) return;
-
   const now = Date.now();
   const masters = [
     {
@@ -104,11 +102,11 @@ function seedMasterCatalogIfEmpty() {
         box: 'https://images.unsplash.com/photo-1605236453806-6ff36851218e?w=800&q=80',
       },
       top5FAQs: [
-        { id: 'faq_1', question: 'Camera kaisa hai?', answerScript: 'Isme 48MP pro Fusion camera hai jo low-light me crisp 4K 120fps photos aur video deta hai.', clipKey: 'camera' },
-        { id: 'faq_2', question: 'Battery backup kitna hai?', answerScript: 'Full day 27 hours video playback battery backup milta hai with USB-C fast charging.', clipKey: 'battery' },
-        { id: 'faq_3', question: 'Build quality kaisi hai?', answerScript: 'Grade-5 Titanium body hai — super lightweight, scratch resistant aur Ceramic Shield glass ke saath.', clipKey: 'build' },
-        { id: 'faq_4', question: 'Box me kya milta hai?', answerScript: 'Box me iPhone 16 Pro, braided USB-C cable aur official Apple documentation milta hai.', clipKey: 'box' },
-        { id: 'faq_5', question: 'Warranty & Return policy?', answerScript: '1 Year official Apple warranty aur 7-day ShopOn Buyer Protection return policy milti hai.', clipKey: 'overview' },
+        { id: 'faq_1', question: 'How is the camera?', answerScript: 'It features a 48MP Pro Fusion camera that captures crisp 4K 120fps Dolby Vision photos and videos even in low light.', clipKey: 'camera' },
+        { id: 'faq_2', question: 'How is the battery life?', answerScript: 'You get full-day battery life up to 27 hours of video playback with USB-C fast charging support.', clipKey: 'battery' },
+        { id: 'faq_3', question: 'How is the build quality?', answerScript: 'Crafted with Grade-5 Titanium — super lightweight, durable, and protected by Ceramic Shield glass.', clipKey: 'build' },
+        { id: 'faq_4', question: 'What is in the box?', answerScript: 'Inside the sealed box you get the iPhone 16 Pro, braided USB-C cable, and official documentation.', clipKey: 'box' },
+        { id: 'faq_5', question: 'Warranty & return policy?', answerScript: 'Includes 1 Year official Apple warranty and 7-day ShopOn Buyer Protection return policy.', clipKey: 'overview' },
       ],
     },
     {
@@ -130,11 +128,11 @@ function seedMasterCatalogIfEmpty() {
         box: 'https://images.unsplash.com/photo-1552346154-21d32810aba3?w=800&q=80',
       },
       top5FAQs: [
-        { id: 'faq_1', question: 'Original hai kya?', answerScript: '100% authentic deadstock pair hai, ShopOn verification tag aur original box ke saath.', clipKey: 'box' },
-        { id: 'faq_2', question: 'Material & Suede quality?', answerScript: 'Premium soft sakura pink suede aur breathable tumbled leather upper hai.', clipKey: 'build' },
-        { id: 'faq_3', question: 'Size fit kaisa hai?', answerScript: 'True to size fit hai; wide feet ke liye 0.5 size up le sakte hain.', clipKey: 'overview' },
-        { id: 'faq_4', question: 'Extra laces milte hain?', answerScript: 'Haan, box me white cotton aur pink satin dono laces aate hain.', clipKey: 'camera' },
-        { id: 'faq_5', question: 'Delivery & Return?', answerScript: 'Free insured shipping 2-4 days me aur 7-day easy exchange.', clipKey: 'overview' },
+        { id: 'faq_1', question: 'Is this 100% original?', answerScript: 'Yes, 100% authentic deadstock pair with ShopOn verification tag and original box.', clipKey: 'box' },
+        { id: 'faq_2', question: 'How is the material?', answerScript: 'Premium soft sakura pink suede paired with breathable tumbled leather upper.', clipKey: 'build' },
+        { id: 'faq_3', question: 'How is the size & fit?', answerScript: 'True to size fit; for wider feet you can go half a size up for extra comfort.', clipKey: 'overview' },
+        { id: 'faq_4', question: 'Are extra laces included?', answerScript: 'Yes, the box includes both classic white cotton laces and pastel pink satin laces.', clipKey: 'camera' },
+        { id: 'faq_5', question: 'Delivery & return policy?', answerScript: 'Free insured shipping in 2 to 4 days with 7-day easy size exchange.', clipKey: 'overview' },
       ],
     },
     {
@@ -155,11 +153,11 @@ function seedMasterCatalogIfEmpty() {
         box: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&q=80',
       },
       top5FAQs: [
-        { id: 'faq_1', question: 'Sensitive skin pe chalega?', answerScript: 'Bilkul! Alcohol-free aur fragrance-free formula hai, sensitive skin ke liye safe hai.', clipKey: 'overview' },
-        { id: 'faq_2', question: 'Use kaise karna hai?', answerScript: 'Subah aur raat cleanser ke baad 2-3 drops damp skin par lagayein.', clipKey: 'camera' },
-        { id: 'faq_3', question: 'Expiry date kya hai?', answerScript: 'Fresh batch hai with 24 months shelf life from manufacturing.', clipKey: 'box' },
-        { id: 'faq_4', question: 'Sticky toh nahi lagta?', answerScript: 'Zero stickiness! Water-light gel texture 5 seconds me absorb ho jata hai.', clipKey: 'build' },
-        { id: 'faq_5', question: 'Original Korean import hai?', answerScript: 'Haan, direct Seoul studio se imported sealed bottle hai.', clipKey: 'overview' },
+        { id: 'faq_1', question: 'Safe for sensitive skin?', answerScript: 'Yes! It is an alcohol-free and fragrance-free dermatologist-tested formula safe for sensitive skin.', clipKey: 'overview' },
+        { id: 'faq_2', question: 'How to apply it?', answerScript: 'Apply 2 to 3 drops onto damp skin morning and night after cleansing.', clipKey: 'camera' },
+        { id: 'faq_3', question: 'What is the shelf life?', answerScript: 'Fresh batch with 24 months shelf life from the manufacturing date.', clipKey: 'box' },
+        { id: 'faq_4', question: 'Is the texture sticky?', answerScript: 'Zero stickiness! Its water-light gel texture absorbs in 5 seconds.', clipKey: 'build' },
+        { id: 'faq_5', question: 'Is it authentic Korean?', answerScript: 'Yes, imported directly from Seoul in a factory-sealed bottle.', clipKey: 'overview' },
       ],
     },
     {
@@ -180,11 +178,11 @@ function seedMasterCatalogIfEmpty() {
         box: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80',
       },
       top5FAQs: [
-        { id: 'faq_1', question: 'Noise cancellation kaisa hai?', answerScript: '8 microphones ke saath industry-best ANC milta hai, flight aur traffic noise 95% block hota hai.', clipKey: 'camera' },
-        { id: 'faq_2', question: 'Battery kitni chalti hai?', answerScript: '30 hours playback with ANC on, aur 3 min charge me 3 hours backup milta hai.', clipKey: 'battery' },
-        { id: 'faq_3', question: 'Build & comfort kaisa hai?', answerScript: 'Soft fit vegan leather earpads hain — 6+ hours lagatar pehne par bhi comfort milta hai.', clipKey: 'build' },
-        { id: 'faq_4', question: 'Box me carry case milta hai?', answerScript: 'Haan, collapsible hard carry case, AUX cable aur USB-C cable included hai.', clipKey: 'box' },
-        { id: 'faq_5', question: 'Warranty milegi?', answerScript: '1 Year Sony India official warranty bill ke saath milti hai.', clipKey: 'overview' },
+        { id: 'faq_1', question: 'How is noise cancellation?', answerScript: 'With 8 microphones, you get industry-best ANC that blocks up to 95% of traffic and flight noise.', clipKey: 'camera' },
+        { id: 'faq_2', question: 'How is the battery life?', answerScript: '30 hours playback with ANC on, plus a 3-minute quick charge gives 3 hours of playback.', clipKey: 'battery' },
+        { id: 'faq_3', question: 'Are they comfortable?', answerScript: 'Ultra-light 250g build with soft vegan leather earpads for all-day comfort.', clipKey: 'build' },
+        { id: 'faq_4', question: 'Is a carry case included?', answerScript: 'Yes, includes the collapsible hard carry case, AUX cable, and USB-C charging cable.', clipKey: 'box' },
+        { id: 'faq_5', question: 'What is the warranty?', answerScript: 'Includes 1 Year Sony India official warranty with invoice.', clipKey: 'overview' },
       ],
     },
     {
@@ -205,14 +203,20 @@ function seedMasterCatalogIfEmpty() {
         box: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800&q=80',
       },
       top5FAQs: [
-        { id: 'faq_1', question: 'Fabric kaisa hai?', answerScript: '380 GSM ultra-soft cotton blend velour hai, andar se warm aur breathable.', clipKey: 'build' },
-        { id: 'faq_2', question: 'Wash karne pe color fade hoga?', answerScript: 'Nahi, pre-shrunk reactive dye hai — cold gentle wash me color bilkul nahi nikalta.', clipKey: 'overview' },
-        { id: 'faq_3', question: 'Sizes kaunse available hain?', answerScript: 'XS, S, M, L aur XL sabhi sizes ready stock me hain.', clipKey: 'camera' },
-        { id: 'faq_4', question: 'Zipper quality kaisi hai?', answerScript: 'Heavy-duty YKK metal zipper hai with pink rhinestone pull.', clipKey: 'build' },
-        { id: 'faq_5', question: 'Exchange possible hai?', answerScript: 'Haan, 7 days free size exchange available hai.', clipKey: 'overview' },
+        { id: 'faq_1', question: 'How is the fabric quality?', answerScript: '380 GSM ultra-soft cotton blend velour that feels warm and breathable.', clipKey: 'build' },
+        { id: 'faq_2', question: 'Will the color fade?', answerScript: 'No, it uses pre-shrunk reactive dye so cold gentle washes keep the color vibrant.', clipKey: 'overview' },
+        { id: 'faq_3', question: 'Which sizes are available?', answerScript: 'XS, S, M, L, and XL are all ready in stock for immediate dispatch.', clipKey: 'camera' },
+        { id: 'faq_4', question: 'How is the zipper quality?', answerScript: 'Heavy-duty YKK metal zipper with custom pink rhinestone pull.', clipKey: 'build' },
+        { id: 'faq_5', question: 'Is size exchange available?', answerScript: 'Yes, 7-day free size exchange is included with every order.', clipKey: 'overview' },
       ],
     },
   ];
+
+  if (row.cnt > 0) {
+    const updFaq = db.prepare('UPDATE master_products SET faqs_json = ? WHERE id = ?');
+    masters.forEach((m) => updFaq.run(JSON.stringify(m.top5FAQs), m.id));
+    return;
+  }
 
   const insertMaster = db.prepare(`
     INSERT INTO master_products (id, sku, title, category, description, features_json, images_json, clips_json, faqs_json, created_at)
