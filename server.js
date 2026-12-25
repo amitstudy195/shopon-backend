@@ -18,10 +18,19 @@ const { configureLiveSockets } = require('./sockets/liveHandler');
 const { GENERATED_DIR } = require('./services/avatarMedia');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use('/generated', express.static(GENERATED_DIR));
 app.use('/avatars', express.static(path.join(__dirname, 'assets', 'avatars')));
+
+app.get('/', (_req, res) => {
+  res.json({ ok: true, service: 'ShopOn Backend', status: 'running' });
+});
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true });
+});
 
 const server = http.createServer(app);
 const io = new SocketIOServer(server, { cors: { origin: '*' } });
