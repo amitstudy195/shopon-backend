@@ -3,6 +3,12 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const { db } = require('../db');
 const MongoUser = require('../models/User');
+const {
+  hashPassword,
+  verifyPassword,
+  setSecureSessionCookie,
+  requireRole,
+} = require('../middleware/security');
 
 // Phase A ShopOn Seller Hub + Seller Invite Schema
 db.exec(`
@@ -191,6 +197,23 @@ db.exec(`
     credit_amount REAL NOT NULL DEFAULT 250,
     created_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS seller_follows (
+    seller_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (seller_id, buyer_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS seller_ratings (
+    id TEXT PRIMARY KEY,
+    seller_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
+    buyer_name TEXT NOT NULL DEFAULT 'ShopOn Buyer',
+    stars INTEGER NOT NULL,
+    comment TEXT DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
 `);
 
 function isSuperAdminEmail(email) {
@@ -337,7 +360,8 @@ function createSellerHubPhaseARouter(io) {
         VALUES (?, ?, ?, ?, '', '', 0, 0, 5.0, 0, ?, ?, ?)
       `).run(uid, username, displayName || username, cleanEmail, roleCode > 0 ? 1 : 0, roleName, roleCode);
       await syncMongoUserRole(uid, cleanEmail, displayName, roleCode);
-      return res.json({ uid, roleCode, roleName });
+      const token = setSecureSessionCookie(res, { uid, email: cleanEmail, roleCode });
+      return res.json({ uid, roleCode, roleName, token });
     }
 
     let nextRoleCode = Number(existing.role_code || 0);
@@ -351,7 +375,56 @@ function createSellerHubPhaseARouter(io) {
       uid
     );
     await syncMongoUserRole(uid, cleanEmail || existing.email, displayName || existing.display_name, nextRoleCode);
-    res.json({ uid, roleCode: nextRoleCode, roleName: nextRoleName });
+    const token = setSecureSessionCookie(res, { uid, email: cleanEmail || existing.email, roleCode: nextRoleCode });
+    res.json({ uid, roleCode: nextRoleCode, roleName: nextRoleName, token });
+  });
+
+  // Argon2id Register & Login with httpOnly Secure Cookie
+  router.post('/auth/register', async (req, res) => {
+    const { email, password, displayName = '' } = req.body;
+    if (!email || !password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Valid email and password (min 6 chars) required' });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+    if (existing) {
+      return res.status(409).json({ error: 'Email already registered' });
+    }
+    const uid = `u_${Date.now()}`;
+    const roleCode = isAdminEmail(cleanEmail) ? 1 : 0;
+    const roleName = roleCode === 1 ? 'admin' : 'user';
+    const baseU = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || uid;
+    const dup = db.prepare('SELECT 1 FROM users WHERE username = ?').get(baseU);
+    const username = dup ? `${baseU}_${uid.slice(-4)}` : baseU;
+    const passwordHash = await hashPassword(password);
+
+    db.prepare(`
+      INSERT INTO users (id, username, display_name, email, password_hash, avatar, bio, followers_count, following_count, rating, wallet_balance, is_verified, role, role_code)
+      VALUES (?, ?, ?, ?, ?, '', '', 0, 0, 5.0, 0, ?, ?, ?)
+    `).run(uid, username, displayName || username, cleanEmail, passwordHash, roleCode > 0 ? 1 : 0, roleName, roleCode);
+
+    const token = setSecureSessionCookie(res, { uid, email: cleanEmail, roleCode });
+    res.status(201).json({ uid, email: cleanEmail, roleCode, roleName, token });
+  });
+
+  router.post('/auth/login', async (req, res) => {
+    const { email, password } = req.body;
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+    if (!user || !(await verifyPassword(user.password_hash, password))) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    if (user.is_banned) {
+      return res.status(403).json({ error: 'Account is suspended' });
+    }
+    const roleCode = Number(user.role_code || 0);
+    const roleName = roleCode === 1 ? 'admin' : roleCode === 2 ? 'seller' : 'user';
+    const token = setSecureSessionCookie(res, { uid: user.id, email: cleanEmail, roleCode });
+    res.json({ uid: user.id, email: cleanEmail, roleCode, roleName, token });
+  });
+
+  router.get('/auth/me', requireRole('user', 'seller', 'admin', 'super_admin'), (req, res) => {
+    res.json({ user: req.authUser });
   });
 
   // ---------------- 1. INVITE & ONBOARDING ----------------
@@ -763,8 +836,19 @@ function createSellerHubPhaseARouter(io) {
       moderators.forEach((m) => m && insMod.run(id, String(m)));
     }
     const show = db.prepare('SELECT * FROM shows WHERE id = ?').get(id);
+    // Also publish to live_streams when starting now so all buyers see it immediately
+    const liveStreamId = `ls_${id}`;
+    const sellerRow = db.prepare('SELECT shop_name FROM sellers WHERE user_id = ?').get(req.sellerId);
+    db.prepare(`
+      INSERT OR REPLACE INTO live_streams (
+        id, host_id, title, category, thumbnail_url, status,
+        viewer_count, current_bid, min_increment, auction_ends_at
+      ) VALUES (?, ?, ?, ?, ?, 'live', 1, 499, 50, ?)
+    `).run(liveStreamId, req.sellerId, `${title.trim()} (${sellerRow?.shop_name || 'Live'})`, category, thumbnail, Date.now() + 3600000);
+    const liveStream = db.prepare('SELECT * FROM live_streams WHERE id = ?').get(liveStreamId);
     io?.emit('show:scheduled', show);
-    res.status(201).json({ show, shareUrl: `https://shopon.app/show/${id}` });
+    io?.emit('stream:created', liveStream);
+    res.status(201).json({ show, liveStream, shareUrl: `https://shopon.app/show/${id}` });
   });
 
   router.get('/shows/upcoming', (req, res) => {
@@ -1132,6 +1216,129 @@ function createSellerHubPhaseARouter(io) {
         return { ...o, shipment: shp || null };
       });
     res.json({ orders });
+  });
+
+  // ---------------- 9. SELLER PUBLIC PROFILE, FOLLOWERS, RATINGS & TENURE ----------------
+  function formatMemberTenure(createdAtMs) {
+    const diffMs = Math.max(0, Date.now() - Number(createdAtMs || Date.now()));
+    const days = Math.floor(diffMs / (24 * 3600 * 1000));
+    if (days < 30) return days <= 1 ? 'Joined Today' : `${days} days`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return months === 1 ? '1 month' : `${months} months`;
+    const years = Math.floor(months / 12);
+    return years === 1 ? '1 year' : `${years} years`;
+  }
+
+  router.get('/sellers/:sellerId/profile', (req, res) => {
+    const sellerId = req.params.sellerId;
+    const viewerId = req.query.viewerId || 'u_me';
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(sellerId);
+    const seller = db.prepare('SELECT * FROM sellers WHERE user_id = ?').get(sellerId);
+
+    if (!user && !seller) {
+      return res.status(404).json({ error: 'Seller not found' });
+    }
+
+    const followers = db
+      .prepare(`
+        SELECT sf.buyer_id, sf.created_at, COALESCE(u.display_name, u.username, sf.buyer_id) as name, u.avatar
+        FROM seller_follows sf
+        LEFT JOIN users u ON u.id = sf.buyer_id
+        WHERE sf.seller_id = ?
+        ORDER BY sf.created_at DESC
+      `)
+      .all(sellerId);
+
+    const isFollowing = Boolean(
+      db.prepare('SELECT 1 FROM seller_follows WHERE seller_id = ? AND buyer_id = ?').get(sellerId, viewerId)
+    );
+
+    const ratings = db
+      .prepare('SELECT * FROM seller_ratings WHERE seller_id = ? ORDER BY created_at DESC LIMIT 30')
+      .all(sellerId);
+
+    const avgRow = db
+      .prepare('SELECT AVG(stars) as avg_stars, COUNT(*) as total FROM seller_ratings WHERE seller_id = ?')
+      .get(sellerId);
+
+    const ratingAvg = avgRow?.total > 0 ? Number(avgRow.avg_stars.toFixed(1)) : Number(seller?.rating || user?.rating || 4.9);
+    const joinedAt = seller?.created_at || (Date.now() - 95 * 24 * 3600 * 1000);
+    const listings = db
+      .prepare("SELECT * FROM hub_listings WHERE seller_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 12")
+      .all();
+    const shows = db
+      .prepare("SELECT * FROM live_streams WHERE host_id = ? ORDER BY (status = 'live') DESC LIMIT 8")
+      .all();
+
+    res.json({
+      profile: {
+        sellerId,
+        shopName: seller?.shop_name || user?.display_name || 'ShopOn Seller',
+        username: user?.username || sellerId,
+        avatar: user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&q=80',
+        bio: user?.bio || 'Verified live seller on ShopOn.',
+        isVerified: Boolean(user?.is_verified ?? 1),
+        rating: ratingAvg,
+        ratingCount: Number(avgRow?.total || 0),
+        followersCount: followers.length + Number(user?.followers_count || 0),
+        followingCount: Number(user?.following_count || 12),
+        tenureLabel: formatMemberTenure(joinedAt),
+        joinedAt,
+        isFollowing,
+      },
+      followers,
+      ratings,
+      listings,
+      shows,
+    });
+  });
+
+  router.post('/sellers/:sellerId/follow', (req, res) => {
+    const sellerId = req.params.sellerId;
+    const buyerId = req.body?.buyerId || req.authUser?.uid || 'u_me';
+    const existing = db
+      .prepare('SELECT 1 FROM seller_follows WHERE seller_id = ? AND buyer_id = ?')
+      .get(sellerId, buyerId);
+    if (existing) {
+      db.prepare('DELETE FROM seller_follows WHERE seller_id = ? AND buyer_id = ?').run(sellerId, buyerId);
+      const count = db.prepare('SELECT COUNT(*) as c FROM seller_follows WHERE seller_id = ?').get(sellerId).c;
+      return res.json({ following: false, followDelta: count });
+    }
+    db.prepare('INSERT INTO seller_follows (seller_id, buyer_id, created_at) VALUES (?, ?, ?)').run(
+      sellerId,
+      buyerId,
+      Date.now()
+    );
+    const count = db.prepare('SELECT COUNT(*) as c FROM seller_follows WHERE seller_id = ?').get(sellerId).c;
+    res.json({ following: true, followDelta: count });
+  });
+
+  router.post('/sellers/:sellerId/rate', (req, res) => {
+    const sellerId = req.params.sellerId;
+    const buyerId = req.body?.buyerId || req.authUser?.uid || 'u_me';
+    const buyerName = req.body?.buyerName || 'ShopOn Buyer';
+    const stars = Math.max(1, Math.min(5, Math.round(Number(req.body?.stars || 5))));
+    const comment = String(req.body?.comment || '').trim();
+    const id = `rat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+
+    db.prepare(`
+      INSERT INTO seller_ratings (id, seller_id, buyer_id, buyer_name, stars, comment, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, sellerId, buyerId, buyerName, stars, comment, Date.now());
+
+    const avgRow = db
+      .prepare('SELECT AVG(stars) as avg_stars, COUNT(*) as total FROM seller_ratings WHERE seller_id = ?')
+      .get(sellerId);
+    const newAvg = Number((avgRow?.avg_stars || stars).toFixed(1));
+
+    db.prepare('UPDATE users SET rating = ? WHERE id = ?').run(newAvg, sellerId);
+    db.prepare('UPDATE sellers SET rating = ? WHERE user_id = ?').run(newAvg, sellerId);
+
+    res.status(201).json({
+      rating: newAvg,
+      ratingCount: Number(avgRow?.total || 1),
+      review: db.prepare('SELECT * FROM seller_ratings WHERE id = ?').get(id),
+    });
   });
 
   return router;

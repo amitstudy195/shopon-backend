@@ -50,6 +50,7 @@ safeAlter(`ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0`);
 safeAlter(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'`);
 safeAlter(`ALTER TABLE users ADD COLUMN role_code INTEGER NOT NULL DEFAULT 0`);
 safeAlter(`ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''`);
+safeAlter(`ALTER TABLE users ADD COLUMN password_hash TEXT DEFAULT ''`);
 safeAlter(`ALTER TABLE listing_orders ADD COLUMN tracking_code TEXT`);
 
 const reportCount = db.prepare('SELECT COUNT(*) as c FROM admin_reports').get().c;
@@ -415,7 +416,13 @@ function createSellerAdminRouter(io) {
     if (!s) return res.status(404).json({ error: 'Stream not found' });
     const nextStatus = s.status === 'live' ? 'ended' : 'live';
     db.prepare('UPDATE live_streams SET status = ? WHERE id = ?').run(nextStatus, s.id);
-    res.json({ id: s.id, is_live: nextStatus === 'live' ? 1 : 0 });
+    if (nextStatus === 'ended') {
+      io?.emit('stream:ended', { streamId: s.id, status: 'ended', reason: 'Ended by ShopOn Admin' });
+    } else {
+      const updated = db.prepare('SELECT * FROM live_streams WHERE id = ?').get(s.id);
+      io?.emit('stream:created', updated);
+    }
+    res.json({ id: s.id, is_live: nextStatus === 'live' ? 1 : 0, status: nextStatus });
   });
 
   router.post('/admin/listings/:id/moderate', (req, res) => {

@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "shopon-backend",
   "version": "1.0.0",
   "description": "ShopOn Full-Stack MVP Backend (Whatnot + TikTok Shop merged)",
@@ -8,9 +8,12 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
+    "argon2": "^0.45.3",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "mongoose": "^9.13.4",
+    "msedge-tts": "^2.1.1",
     "multer": "^2.5.0",
     "socket.io": "^4.8.4",
     "ws": "^8.18.0"

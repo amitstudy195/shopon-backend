@@ -16,11 +16,19 @@ const { createSellerAdminRouter } = require('./routes/sellerAdminRoutes');
 const { createSellerHubPhaseARouter } = require('./routes/sellerHubPhaseARoutes');
 const { configureLiveSockets } = require('./sockets/liveHandler');
 const { GENERATED_DIR } = require('./services/avatarMedia');
+const {
+  brotliAndGzipMiddleware,
+  attachAuthContext,
+  securityHeaders,
+} = require('./middleware/security');
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(cors());
+app.use(securityHeaders);
+app.use(brotliAndGzipMiddleware);
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '15mb' }));
+app.use(attachAuthContext);
 app.use('/generated', express.static(GENERATED_DIR));
 app.use('/avatars', express.static(path.join(__dirname, 'assets', 'avatars')));
 
