@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const multer = require('multer');
 const { db, hydrateMaster, hydrateListing } = require('../catalogStore');
+const { sendNotification } = require('../services/notificationService');
 const {
   SUPPORTED_LANGUAGES,
   detectLanguageCode,
@@ -595,6 +596,15 @@ function createCatalogRouter(io) {
       INSERT INTO live_sessions (id, seller_id, status, playlist_json, current_index, current_timestamp_sec, started_at, expires_at, viewer_count)
       VALUES (?, ?, 'live_24x7', ?, 0, 0, ?, ?, 32)
     `).run(sessionId, sellerId, JSON.stringify(playlist), now, expiresAt);
+
+    sendNotification({
+      userId: 'broadcast',
+      category: 'saved',
+      title: '🔴 24/7 AI Live Host is Streaming!',
+      body: `Watch ${playlist[0]?.title || 'trending drops'} live & ask questions face-to-face.`,
+      data: { sessionId, screen: 'live24x7' },
+      channelId: 'live-alerts',
+    }).catch(() => {});
 
     res.status(201).json({
       sessionId,

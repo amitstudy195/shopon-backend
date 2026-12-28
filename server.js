@@ -14,6 +14,8 @@ const { db } = require('./db');
 const { createCatalogRouter } = require('./routes/catalogRoutes');
 const { createSellerAdminRouter } = require('./routes/sellerAdminRoutes');
 const { createSellerHubPhaseARouter } = require('./routes/sellerHubPhaseARoutes');
+const { createNotificationRouter } = require('./routes/notificationRoutes');
+const { setNotificationIO, sendNotification } = require('./services/notificationService');
 const { configureLiveSockets } = require('./sockets/liveHandler');
 const { GENERATED_DIR } = require('./services/avatarMedia');
 const {
@@ -48,6 +50,8 @@ const { router: catalogRouter, resolveThreeTierAnswer } = createCatalogRouter(io
 app.use('/api', catalogRouter);
 app.use('/api', createSellerAdminRouter(io));
 app.use('/api', createSellerHubPhaseARouter(io));
+app.use('/api', createNotificationRouter());
+setNotificationIO(io);
 configureLiveSockets(io, resolveThreeTierAnswer);
 
 // Map<WebSocket, { streamId?: string }>
@@ -396,6 +400,14 @@ app.post('/api/orders', (req, res) => {
   db.prepare('DELETE FROM cart_items').run();
 
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  sendNotification({
+    userId: req.body?.buyerId || 'u_me',
+    category: 'purchases',
+    title: '🛍️ Order Confirmed!',
+    body: `Order #${id} placed for ₹${total.toFixed(0)}. Tap to track your order.`,
+    data: { orderId: id, screen: 'activity' },
+    channelId: 'orders',
+  }).catch(() => {});
   res.status(201).json({ order });
 });
 

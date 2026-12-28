@@ -1407,6 +1407,15 @@ function createSellerHubPhaseARouter(io) {
     });
   });
 
+  router.get('/sellers/following', (req, res) => {
+    const buyerId = String(req.query.buyerId || req.authUser?.uid || 'u_me');
+    const rows = db
+      .prepare('SELECT seller_id FROM seller_follows WHERE buyer_id = ? OR buyer_id = ?')
+      .all(buyerId, 'u_me');
+    const sellerIds = Array.from(new Set(rows.map((r) => r.seller_id)));
+    res.json({ sellerIds });
+  });
+
   router.post('/sellers/:sellerId/follow', (req, res) => {
     const sellerId = req.params.sellerId;
     const buyerId = req.body?.buyerId || req.authUser?.uid || 'u_me';

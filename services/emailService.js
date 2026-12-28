@@ -9,6 +9,9 @@ function createTransporter() {
       from: (process.env.SMTP_FROM || gmailUser).trim(),
       transporter: nodemailer.createTransport({
         service: 'gmail',
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
         auth: {
           user: gmailUser,
           pass: gmailPass,
@@ -29,6 +32,9 @@ function createTransporter() {
         host,
         port,
         secure,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
         auth: { user, pass },
       }),
     };
@@ -37,17 +43,64 @@ function createTransporter() {
   return null;
 }
 
-async function sendPasswordResetEmail(toEmail, code, userName = '') {
-  const mailer = createTransporter();
-  if (!mailer) {
-    const err = new Error(
-      'Email service is not configured on the server. Add GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_HOST, SMTP_USER, SMTP_PASS) to backend .env.'
-    );
-    err.statusCode = 503;
-    throw err;
+async function sendViaHttpsApi({ toEmail, subject, text, html }) {
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  if (resendKey) {
+    const fromEmail = (process.env.SMTP_FROM || process.env.RESEND_FROM || 'onboarding@resend.dev').trim();
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `ShopOn Security <${fromEmail}>`,
+        to: [toEmail],
+        subject,
+        text,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Resend API error (${res.status}): ${errBody}`);
+    }
+    return true;
   }
 
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  if (brevoKey) {
+    const senderEmail = (process.env.SMTP_FROM || process.env.GMAIL_USER || '').trim();
+    if (!senderEmail) {
+      throw new Error('Set GMAIL_USER or SMTP_FROM along with BREVO_API_KEY.');
+    }
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: 'ShopOn Security', email: senderEmail },
+        to: [{ email: toEmail }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Brevo API error (${res.status}): ${errBody}`);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+async function sendPasswordResetEmail(toEmail, code, userName = '') {
   const safeName = String(userName || '').trim() || 'ShopOn Member';
+  const subject = `${code} is your ShopOn password reset code`;
   const text = [
     `Hi ${safeName},`,
     '',
@@ -160,13 +213,37 @@ async function sendPasswordResetEmail(toEmail, code, userName = '') {
   </html>
   `;
 
-  await mailer.transporter.sendMail({
-    from: `"ShopOn Security" <${mailer.from}>`,
-    to: toEmail,
-    subject: `${code} is your ShopOn password reset code`,
-    text,
-    html,
-  });
+  const sentByHttps = await sendViaHttpsApi({ toEmail, subject, text, html });
+  if (sentByHttps) return;
+
+  const mailer = createTransporter();
+  if (!mailer) {
+    const err = new Error(
+      'Email service is not configured. Add BREVO_API_KEY / RESEND_API_KEY (recommended for Render) or GMAIL_USER + GMAIL_APP_PASSWORD in backend ENV.'
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+
+  try {
+    await mailer.transporter.sendMail({
+      from: `"ShopOn Security" <${mailer.from}>`,
+      to: toEmail,
+      subject,
+      text,
+      html,
+    });
+  } catch (smtpErr) {
+    const msg = String(smtpErr?.message || '');
+    if (/timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH/i.test(msg)) {
+      const err = new Error(
+        'SMTP port is blocked by hosting (Render). Add BREVO_API_KEY or RESEND_API_KEY in Render Environment Variables to send OTP emails over HTTPS.'
+      );
+      err.statusCode = 504;
+      throw err;
+    }
+    throw smtpErr;
+  }
 }
 
 module.exports = {
