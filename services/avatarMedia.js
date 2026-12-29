@@ -80,26 +80,31 @@ async function synthesizeNodeEdgeTts({ text, langCode, ttsLocale, avatarUrl, ava
   const cleanText = sanitizeTextForTts(text);
   const errors = [];
   for (const voice of candidates) {
-    const tts = new MsEdgeTTS();
-    try {
-      await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-      const { audioStream } = tts.toStream(cleanText);
-      const chunks = [];
-      for await (const chunk of audioStream) {
-        chunks.push(chunk);
-      }
-      const buf = Buffer.concat(chunks);
-      if (buf.length > 0) {
-        fs.writeFileSync(outMp3, buf);
-        return { voice, gender };
-      }
-      errors.push(`${voice}: empty audio`);
-    } catch (err) {
-      errors.push(`${voice}: ${err.message}`);
-    } finally {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const tts = new MsEdgeTTS();
       try {
-        tts.close();
-      } catch {}
+        await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+        const { audioStream } = tts.toStream(cleanText);
+        const chunks = [];
+        for await (const chunk of audioStream) {
+          chunks.push(chunk);
+        }
+        const buf = Buffer.concat(chunks);
+        if (buf.length > 0) {
+          fs.writeFileSync(outMp3, buf);
+          return { voice, gender };
+        }
+        errors.push(`${voice}#${attempt}: empty audio`);
+      } catch (err) {
+        errors.push(`${voice}#${attempt}: ${err.message}`);
+      } finally {
+        try {
+          tts.close();
+        } catch {}
+      }
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 350 * attempt));
+      }
     }
   }
   throw new Error(errors.join(' | '));

@@ -15,6 +15,7 @@ const { createCatalogRouter } = require('./routes/catalogRoutes');
 const { createSellerAdminRouter } = require('./routes/sellerAdminRoutes');
 const { createSellerHubPhaseARouter } = require('./routes/sellerHubPhaseARoutes');
 const { createNotificationRouter } = require('./routes/notificationRoutes');
+const { createGeoRouter } = require('./routes/geoRoutes');
 const { setNotificationIO, sendNotification } = require('./services/notificationService');
 const { configureLiveSockets } = require('./sockets/liveHandler');
 const { GENERATED_DIR } = require('./services/avatarMedia');
@@ -51,6 +52,7 @@ app.use('/api', catalogRouter);
 app.use('/api', createSellerAdminRouter(io));
 app.use('/api', createSellerHubPhaseARouter(io));
 app.use('/api', createNotificationRouter());
+app.use('/api', createGeoRouter());
 setNotificationIO(io);
 configureLiveSockets(io, resolveThreeTierAnswer);
 
