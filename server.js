@@ -16,6 +16,8 @@ const { createSellerAdminRouter } = require('./routes/sellerAdminRoutes');
 const { createSellerHubPhaseARouter } = require('./routes/sellerHubPhaseARoutes');
 const { createNotificationRouter } = require('./routes/notificationRoutes');
 const { createGeoRouter } = require('./routes/geoRoutes');
+const { createImporterRouter } = require('./routes/importerRoutes');
+const { initMongoSync, syncAllToMongo, getMongoStatus } = require('./services/mongoSync');
 const { setNotificationIO, sendNotification } = require('./services/notificationService');
 const { configureLiveSockets } = require('./sockets/liveHandler');
 const { GENERATED_DIR } = require('./services/avatarMedia');
@@ -40,7 +42,11 @@ app.get('/', (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, mongo: getMongoStatus() });
+});
+
+app.get('/api/db/status', (_req, res) => {
+  res.json({ ok: true, mongo: getMongoStatus() });
 });
 
 const server = http.createServer(app);
@@ -53,6 +59,7 @@ app.use('/api', createSellerAdminRouter(io));
 app.use('/api', createSellerHubPhaseARouter(io));
 app.use('/api', createNotificationRouter());
 app.use('/api', createGeoRouter());
+app.use('/api', createImporterRouter(io));
 setNotificationIO(io);
 configureLiveSockets(io, resolveThreeTierAnswer);
 
@@ -430,6 +437,15 @@ app.get('/api/profile', (req, res) => {
 });
 
 const PORT = process.env.PORT || 4000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`ShopOn backend running at http://localhost:${PORT}`);
+initMongoSync()
+  .catch(() => {})
+  .finally(() => {
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`ShopOn backend running at http://localhost:${PORT}`);
+    });
+  });
+
+process.on('SIGTERM', async () => {
+  await syncAllToMongo().catch(() => {});
+  process.exit(0);
 });
